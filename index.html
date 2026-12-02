@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>K线计分 · 文华加权周线</title>
-<script src="https://yllnlwrpbllgscqaplgm.supabase.co/functions/v1/kline-web/lightweight-charts.js?v=20261202&marker=4"></script>
+<script src="https://yllnlwrpbllgscqaplgm.supabase.co/functions/v1/kline-web/lightweight-charts.js?v=20261202r2&marker=4"></script>
 <style>
   :root{
     --bg:#000; --panel:#0d0f14; --border:#23262e; --text:#d7dae0; --muted:#8a8f9a;
@@ -42,7 +42,7 @@
   #alerts{border-top:1px solid var(--border);background:var(--panel);padding:12px 18px;font-size:13px}
   #alerts h2{font-size:14px;margin-bottom:8px;color:var(--gold)}
   #alerts h3{font-size:12px;margin:0 0 6px;color:var(--muted);font-weight:600}
-  #alerts .alert-cols{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px 24px}
+  #alerts .alert-cols{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px 24px}
   @media (max-width:1180px){#alerts .alert-cols{grid-template-columns:1fr 1fr}}
   @media (max-width:760px){#alerts .alert-cols{grid-template-columns:1fr}}
   .alert-row{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:6px;padding:4px 9px;margin:0 0 4px;font-size:12px;background:#12141a}
@@ -118,6 +118,10 @@
         <p class="hint pending-note">备注：以下由本月周K破坏月线力量线产生，待本月月K收完后确认。</p>
         <div id="monPendingList"><span class="hint">加载中…</span></div>
       </div>
+    </div>
+    <div class="alert-col">
+      <h3>方向反转（日线）<span id="dailyRevCnt" class="hint"></span></h3>
+      <div id="dailyRevList"><span class="hint">加载中…</span></div>
     </div>
   </div>
   <div id="dailyBreakPanel" class="daily-break-panel">
@@ -997,7 +1001,7 @@ async function loadAlerts(){
       if (list.length >= 2 && list[0].week_date >= w1min) pairs[sym] = { cur: list[0], prev: list[1] };
     });
     const nameOf = {}; allSymbols.forEach(s => { nameOf[s.code] = s.short_name + ' · ' + s.cn_name; });
-    document.getElementById('alertsWeek').textContent = '本周 ' + w1 + ' · 左列周反转 · 中列完整月方向 · 右列完整月月反转＋本月待确认';
+    document.getElementById('alertsWeek').textContent = '本周 ' + w1 + ' · 周反转 · 月线方向 · 完整月月反转＋本月待确认 · 日线反转';
 
     // 反转新规则：本周方向与上一周方向不一致即算反转（含与"无"的相互切换），前端直接比较两周方向
     const revs = Object.values(pairs).filter(p => isReversal(p.prev.power_direction, p.cur.power_direction))
@@ -1117,6 +1121,38 @@ async function loadDailyBreaks(){
   }
 }
 
+// 日线方向反转：比较最新日与前一日的力量方向（含 none 互转），最新日必须是当天最新日。
+async function loadDailyReversals(){
+  const list = document.getElementById('dailyRevList');
+  const cnt = document.getElementById('dailyRevCnt');
+  try {
+    const d1 = (await dbSelect('daily_bars','select=day_date&order=day_date.desc&limit=1'))[0].day_date;
+    const since = new Date(Date.parse(d1+'T00:00:00') - 10*864e5).toISOString().slice(0,10);
+    const rows = await dbSelectAll('daily_bars',
+      'select=symbol,day_date,power_direction,total_power_score&day_date=gte.'+encodeURIComponent(since)+'&order=day_date.desc');
+    const bySym = {};
+    rows.forEach(b => { (bySym[b.symbol]=bySym[b.symbol]||[]).push(b); });
+    const revs = [];
+    Object.entries(bySym).forEach(([sym,list])=>{
+      if (list.length>=2 && list[0].day_date===d1 && list[0].power_direction != null && list[1].power_direction != null
+          && isReversal(list[1].power_direction, list[0].power_direction)){
+        revs.push(list[0]);
+      }
+    });
+    const nameOf = {}; allSymbols.forEach(s=>{nameOf[s.code]=s.short_name+' · '+s.cn_name;});
+    revs.sort((a,b)=>(nameOf[a.symbol]||'').localeCompare(nameOf[b.symbol]||'','zh'));
+    cnt.textContent='共 '+revs.length+' · 最新日 '+d1;
+    list.innerHTML = revs.length ? revs.map(b=>{
+      const dir=normDirection(b.power_direction);
+      const arrow=dir==='up'?'转↑':dir==='down'?'转↓':'转—';
+      return `<div class="alert-row"><span class="arrow ${dir}">${arrow}</span><span class="nm">${escapeHtml(nameOf[b.symbol]||b.symbol)}</span><span class="sc">现 ${escapeHtml(b.total_power_score ?? '—')} 分 · ${escapeHtml(b.day_date)}</span></div>`;
+    }).join('') : '<span class="hint">今日无方向反转品种</span>';
+  } catch(e){
+    cnt.textContent='加载失败';
+    list.innerHTML='<span class="hint">日线反转加载失败：'+escapeHtml(e.message)+'</span>';
+  }
+}
+
 // 启动保护：图表库加载失败时给出可见错误，避免页面无声卡在"加载中…"
 if (!window.LightweightCharts) {
   statusEl.textContent = '图表库加载失败，请检查网络后刷新重试';
@@ -1131,7 +1167,7 @@ if (!window.LightweightCharts) {
     document.getElementById('monList').innerHTML = '';
   document.getElementById('monRevList').innerHTML = '';
   }
-  if (window.LightweightCharts && chart) loadSymbols().then(() => { loadAlerts(); loadDailyBreaks(); });
+  if (window.LightweightCharts && chart) loadSymbols().then(() => { loadAlerts(); loadDailyBreaks(); loadDailyReversals(); });
 }
 </script>
 </body>

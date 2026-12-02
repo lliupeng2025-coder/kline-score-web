@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>K线计分 · 文华加权周线</title>
-<script src="https://yllnlwrpbllgscqaplgm.supabase.co/functions/v1/kline-web/lightweight-charts.js?v=20261124r5&marker=4"></script>
+<script src="https://yllnlwrpbllgscqaplgm.supabase.co/functions/v1/kline-web/lightweight-charts.js?v=20261202&marker=4"></script>
 <style>
   :root{
     --bg:#000; --panel:#0d0f14; --border:#23262e; --text:#d7dae0; --muted:#8a8f9a;
@@ -79,6 +79,7 @@
 <header>
   <h1>K线计分<small>文华加权 周线 / 月线 · 力量 / 趋势</small></h1>
   <div class="period-toggle" id="periodToggle">
+    <button data-period="d">日线</button>
     <button data-period="w" class="active">周线</button>
     <button data-period="m">月线</button>
   </div>
@@ -333,9 +334,9 @@ function clearBarsDisplay(){
 let bars = [];          // 当前品种全部K线（含计分快照）
 let selectedIdx = -1;   // 当前查看的周期（-1 = 最新）
 let period = 'w';       // w=周线 m=月线
-const PERIOD_LABEL = { w: '周', m: '月' };
-const PERIOD_TABLE = { w: 'weekly_bars', m: 'monthly_bars' };
-const PERIOD_DATEKEY = { w: 'week_date', m: 'month_date' };
+const PERIOD_LABEL = { d: '日', w: '周', m: '月' };
+const PERIOD_TABLE = { d: 'daily_bars', w: 'weekly_bars', m: 'monthly_bars' };
+const PERIOD_DATEKEY = { d: 'day_date', w: 'week_date', m: 'month_date' };
 
 const DIR_TEXT = {up:'向上', down:'向下', none:'无'};
 const TREND_LABEL = { O1: '趋势1', O2: '趋势2', O3: '趋势3' };

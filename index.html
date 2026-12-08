@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>K线计分 · 文华加权周线</title>
-<script src="https://yllnlwrpbllgscqaplgm.supabase.co/functions/v1/kline-web/lightweight-charts.js?v=20261202r2&marker=4"></script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230d0f14'/%3E%3Cpath d='M18 12v40M18 32l24-20M18 32l24 20' stroke='%23e5c07b' stroke-width='7' fill='none'/%3E%3C/svg%3E">
+<script src="https://yllnlwrpbllgscqaplgm.supabase.co/functions/v1/kline-web/lightweight-charts.js?v=20261208r2&marker=4"></script>
 <style>
   :root{
     --bg:#000; --panel:#0d0f14; --border:#23262e; --text:#d7dae0; --muted:#8a8f9a;
@@ -57,12 +58,16 @@
   #dailyBreakList{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px}
   #dailyBreakList .tf{font-weight:700;white-space:nowrap}
   @media (max-width:760px){#dailyBreakList{grid-template-columns:1fr}}
+  .volume-surge-panel{margin-top:24px;border-top:1px solid var(--border);padding-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:24px}
+  .volume-surge-panel .sc{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+  @media (max-width:760px){.volume-surge-panel{grid-template-columns:1fr}}
   .alert-row .dt{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
   .alert-row .dt.up{color:var(--red)} .alert-row .dt.down{color:var(--green)}
   .arrow{font-weight:700;border-radius:5px;padding:1px 6px;font-size:11px}
   .arrow.up{color:var(--red);background:rgba(239,68,68,.14)}
   .arrow.down{color:var(--green);background:rgba(34,197,94,.14)}
   .arrow.none{color:var(--muted);background:rgba(138,143,154,.14)}
+  .arrow.volume{color:var(--gold);background:rgba(229,192,123,.14)}
   .hint{color:var(--muted);font-size:12px}
   .up-text{color:var(--red)} .down-text{color:var(--green)}
   .period-toggle{display:flex;border:1px solid #3a3e48;border-radius:8px;overflow:hidden}
@@ -128,6 +133,16 @@
     <h3>日线破坏反转待确认（本周）<span id="dailyBreakCnt" class="hint"></span></h3>
     <p id="dailyBreakNote" class="hint daily-break-note">只记录本周日K破坏周/月力量线造成的方向变化；最后交易日完整周月更新后清零，下周首个交易日15:30重新记录。</p>
     <div id="dailyBreakList"><span class="hint">加载中…</span></div>
+  </div>
+  <div id="volumeSurgePanel" class="volume-surge-panel">
+    <div class="volume-col">
+      <h3>每日成交量 ≥ 3日均线<span id="dailyVolumeCnt" class="hint"></span></h3>
+      <div id="dailyVolumeList"><span class="hint">加载中…</span></div>
+    </div>
+    <div class="volume-col">
+      <h3>每周成交量 ≥ 3周成交量均线<span id="weeklyVolumeCnt" class="hint"></span></h3>
+      <div id="weeklyVolumeList"><span class="hint">加载中…</span></div>
+    </div>
   </div>
 </div>
 
@@ -1153,6 +1168,42 @@ async function loadDailyReversals(){
   }
 }
 
+// BEGIN VOLUME_SURGES: latest completed daily/weekly bars with volume >= 3-period average.
+function volumeSurgeRows(rows, dateKey, nameOf){
+  return rows.filter(b => {
+    const vol = Number(b.vol), average = Number(b.vol_ma3);
+    return Number.isFinite(vol) && vol >= 0 && Number.isFinite(average) && average > 0 && vol >= average;
+  }).map(b => ({...b, ratio:Number(b.vol) / Number(b.vol_ma3)}))
+    .sort((a,b) => b.ratio - a.ratio || (nameOf[a.symbol] || a.symbol).localeCompare(nameOf[b.symbol] || b.symbol, 'zh'));
+}
+function volumeSurgeHtml(rows, nameOf, dateKey, periodLabel){
+  return rows.length ? rows.map(b =>
+    `<div class="alert-row"><span class="arrow volume">${periodLabel}</span><span class="nm">${escapeHtml(nameOf[b.symbol] || b.symbol)}</span><span class="sc">${b.ratio.toFixed(2)} 倍 · ${escapeHtml(b[dateKey])}</span></div>`
+  ).join('') : '<span class="hint">本周期无成交量达标品种</span>';
+}
+// END VOLUME_SURGES
+async function loadVolumeSurge(period){
+  const daily = period === 'd';
+  const table = daily ? 'daily_bars' : 'weekly_bars';
+  const dateKey = daily ? 'day_date' : 'week_date';
+  const cnt = document.getElementById(daily ? 'dailyVolumeCnt' : 'weeklyVolumeCnt');
+  const list = document.getElementById(daily ? 'dailyVolumeList' : 'weeklyVolumeList');
+  try {
+    const latest = await dbSelect(table, `select=${dateKey}&order=${dateKey}.desc&limit=1`);
+    if (!latest.length) throw new Error('无可用行情日期');
+    const date = latest[0][dateKey];
+    const rows = await dbSelectAll(table, `select=symbol,${dateKey},vol,vol_ma3&${dateKey}=eq.${date}`);
+    const nameOf = {}; allSymbols.forEach(s => { nameOf[s.code] = s.short_name + ' · ' + s.cn_name; });
+    const surges = volumeSurgeRows(rows, dateKey, nameOf);
+    cnt.textContent = '共 ' + surges.length + ' · ' + (daily ? '最新日 ' : '最新周 ') + date;
+    list.innerHTML = volumeSurgeHtml(surges, nameOf, dateKey, daily ? '日量' : '周量');
+  } catch (e) {
+    cnt.textContent = '加载失败';
+    list.innerHTML = '<span class="hint">放量列表加载失败：' + escapeHtml(e.message) + '</span>';
+  }
+}
+function loadVolumeSurges(){ loadVolumeSurge('d'); loadVolumeSurge('w'); }
+
 // 启动保护：图表库加载失败时给出可见错误，避免页面无声卡在"加载中…"
 if (!window.LightweightCharts) {
   statusEl.textContent = '图表库加载失败，请检查网络后刷新重试';
@@ -1167,7 +1218,7 @@ if (!window.LightweightCharts) {
     document.getElementById('monList').innerHTML = '';
   document.getElementById('monRevList').innerHTML = '';
   }
-  if (window.LightweightCharts && chart) loadSymbols().then(() => { loadAlerts(); loadDailyBreaks(); loadDailyReversals(); });
+  if (window.LightweightCharts && chart) loadSymbols().then(() => { loadAlerts(); loadDailyBreaks(); loadDailyReversals(); loadVolumeSurges(); });
 }
 </script>
 </body>

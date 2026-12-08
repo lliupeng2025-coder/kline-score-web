@@ -60,6 +60,6 @@ test('missing asset and incompatible schema fail safely',async()=>{
 });
 test('daily panel is placed below the original three alert columns',()=>{
  assert.ok(html.indexOf('id="dailyBreakPanel"')>html.indexOf('id="monPendingBlock"'));
- assert.ok(html.includes('loadSymbols().then(() => { loadAlerts(); loadDailyBreaks(); })'));
+ assert.match(html,/loadSymbols\(\)\.then\(\(\) => \{ loadAlerts\(\); loadDailyBreaks\(\); loadDailyReversals\(\);(?: loadVolumeSurges\(\);)? \}\)/);
  assert.match(html,/margin-top:24px/);
 });

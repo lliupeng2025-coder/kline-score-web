@@ -17,9 +17,12 @@ const sandboxBase = {
   escapeHtml:value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
 };
 
-test('brief is below indicator controls and loads with each symbol', () => {
-  assert.ok(html.indexOf('class="ind-toggle"') < html.indexOf('id="periodBrief"'));
-  assert.ok(html.indexOf('id="periodBrief"') < html.indexOf('class="selector"'));
+test('brief stays below original top controls and loads with each symbol', () => {
+  assert.ok(html.indexOf('class="ind-toggle"') < html.indexOf('class="selector"'));
+  assert.ok(html.indexOf('class="selector"') < html.indexOf('id="periodBrief"'));
+  assert.ok(html.indexOf('id="periodBrief"') < html.indexOf('</header>'));
+  assert.doesNotMatch(html, /class="ind-and-brief"/);
+  assert.match(html, /\.period-brief\{[^}]*flex:0 0 100%/);
   assert.match(html, /clearBarsDisplay\(\);\s*loadPeriodBrief\(code\);/);
 });
 

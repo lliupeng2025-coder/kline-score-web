@@ -69,3 +69,81 @@ test('loader queries latest daily weekly monthly rows independently', async () =
   assert.match(brief.innerHTML, /加载失败/);
   assert.equal((brief.innerHTML.match(/brief-row/g) || []).length, 3);
 });
+
+test('historical brief applies the clicked date as a no-future cutoff for every period', async () => {
+  const queries = [];
+  const brief = {innerHTML:''};
+  const sandbox = {
+    ...sandboxBase,
+    PERIOD_TABLE:{d:'daily_bars',w:'weekly_bars',m:'monthly_bars'},
+    PERIOD_DATEKEY:{d:'day_date',w:'week_date',m:'month_date'},
+    periodBriefEl:brief,
+    periodBriefSerial:0,
+    dbSelect:async (table, query) => {
+      queries.push(table + '?' + query);
+      return [{power_direction:'down',total_power_score:-3,active_trend_lines:[]}];
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(logic + '\n' + loader, sandbox);
+  await sandbox.loadPeriodBrief('ihJQ00.IF', '2026-11-13');
+  assert.equal(queries.length, 3);
+  for (const [index, dateKey] of ['day_date','week_date','month_date'].entries()) {
+    const query = queries[index];
+    const filter = dateKey + '=lte.2026-11-13';
+    assert.ok(query.includes(filter), query);
+    assert.ok(query.indexOf(filter) < query.indexOf('&order='), query);
+    assert.ok(query.includes('.desc&limit=1'), query);
+  }
+});
+
+test('status follows the clicked bar and double-click state restores latest', () => {
+  const statusLogic = html.match(/\/\/ BEGIN BARS_STATUS[\s\S]*?\/\/ END BARS_STATUS/)[0];
+  const sandbox = {
+    bars:[{week_date:'2026-11-06'},{week_date:'2026-11-13'},{week_date:'2026-12-11'}],
+    selectedIdx:1,
+    loadedBarsCode:'ihJQ00.IF', loadedBarsPeriod:'w', loadedBarsPreviewNote:'',
+    PERIOD_LABEL:{d:'日',w:'周',m:'月'}, statusEl:{textContent:''},
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(`
+    const currentBarIndex = () => Number.isInteger(selectedIdx) && selectedIdx >= 0 && selectedIdx < bars.length ? selectedIdx : bars.length - 1;
+    const hasHistoricalSelection = () => Number.isInteger(selectedIdx) && selectedIdx >= 0 && selectedIdx < bars.length;
+    ${statusLogic}
+  `, sandbox);
+  sandbox.renderBarsStatus();
+  assert.match(sandbox.statusEl.textContent, /更新至 2026-11-13（历史快照）/);
+  assert.doesNotMatch(sandbox.statusEl.textContent, /2026-12-11/);
+  sandbox.selectedIdx = -1;
+  sandbox.renderBarsStatus();
+  assert.match(sandbox.statusEl.textContent, /更新至 2026-12-11/);
+  assert.doesNotMatch(sandbox.statusEl.textContent, /历史快照/);
+});
+
+test('chart click and double-click update both brief and status', () => {
+  assert.match(html, /selectedIdx = idx; drawMarkers\(\); renderSnapshot\(\); renderBarsStatus\(\);\s*loadPeriodBrief\(loadedBarsCode, bars\[idx\]\.week_date\);/);
+  assert.match(html, /selectedIdx = -1; drawMarkers\(\); renderSnapshot\(\); renderBarsStatus\(\);\s*if \(loadedBarsCode\) loadPeriodBrief\(loadedBarsCode\);/);
+});
+
+test('a slow historical request cannot overwrite a newer clicked snapshot', async () => {
+  const brief = {innerHTML:''};
+  const sandbox = {
+    ...sandboxBase,
+    PERIOD_TABLE:{d:'daily_bars',w:'weekly_bars',m:'monthly_bars'},
+    PERIOD_DATEKEY:{d:'day_date',w:'week_date',m:'month_date'},
+    periodBriefEl:brief,
+    periodBriefSerial:0,
+    dbSelect:async (table, query) => {
+      const old = query.includes('lte.2026-11-13');
+      await new Promise(resolve => setTimeout(resolve, old ? 25 : 0));
+      return [{power_direction:'up',total_power_score:old ? 1 : 2,active_trend_lines:[]}];
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(logic + '\n' + loader, sandbox);
+  const oldRequest = sandbox.loadPeriodBrief('ihJQ00.IF', '2026-11-13');
+  const newRequest = sandbox.loadPeriodBrief('ihJQ00.IF', '2026-11-20');
+  await Promise.all([oldRequest, newRequest]);
+  assert.match(brief.innerHTML, /总分 2/);
+  assert.doesNotMatch(brief.innerHTML, /总分 1/);
+});

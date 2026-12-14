@@ -363,15 +363,17 @@ function periodBriefRow(periodKey, row, failed = false){
     `<span class="brief-chip ${dirClass(trend && trend.direction)}">趋势阶段 <b>${escapeHtml(failed ? '加载失败' : trend ? trendLabel(trend.phase) : '—')}</b><span class="sub">破坏位 ${escapeHtml(trend ? fmt(trend.break_level, 0) : '—')}</span></span></div>`;
 }
 // END PERIOD_BRIEF
-async function loadPeriodBrief(code){
+async function loadPeriodBrief(code, asOfDate){
   const serial = ++periodBriefSerial;
+  const cutoff = asOfDate || '';
   periodBriefEl.innerHTML = ['d','w','m'].map(p => periodBriefRow(p, null)).join('');
   const results = await Promise.all(['d','w','m'].map(async p => {
     const dateKey = PERIOD_DATEKEY[p];
+    const dateFilter = cutoff ? '&' + dateKey + '=lte.' + encodeURIComponent(cutoff) : '';
     try {
       const rows = await dbSelect(PERIOD_TABLE[p],
         'select=power_direction,total_power_score,active_trend_lines&symbol=eq.' + encodeURIComponent(code) +
-        '&order=' + dateKey + '.desc&limit=1');
+        dateFilter + '&order=' + dateKey + '.desc&limit=1');
       return {p, row:rows[0] || null, failed:false};
     } catch (e) { return {p, row:null, failed:true}; }
   }));
@@ -445,6 +447,24 @@ const currentBarIndex = () =>
     ? selectedIdx : bars.length - 1;
 const hasHistoricalSelection = () =>
   Number.isInteger(selectedIdx) && selectedIdx >= 0 && selectedIdx < bars.length;
+let loadedBarsCode = '', loadedBarsPeriod = 'w', loadedBarsPreviewNote = '';
+// BEGIN BARS_STATUS: status follows the clicked bar and double-click restores latest.
+function renderBarsStatus(){
+  if (!loadedBarsCode || !bars.length) return;
+  const latest = bars[bars.length - 1], preview = latest && latest.is_incomplete;
+  const idx = currentBarIndex(), viewed = bars[idx];
+  const count = bars.length - (preview ? 1 : 0);
+  let view;
+  if (hasHistoricalSelection() && viewed){
+    const historical = idx < bars.length - 1;
+    view = ' · 更新至 ' + viewed.week_date + (historical ? '（历史快照）' : '');
+  } else {
+    view = preview ? ' + 未完成月K（截至 ' + latest.week_date + '）'
+      : ' · 更新至 ' + (latest ? latest.week_date : '—');
+  }
+  statusEl.textContent = loadedBarsCode + ' · ' + count + ' ' + PERIOD_LABEL[loadedBarsPeriod] + view + loadedBarsPreviewNote;
+}
+// END BARS_STATUS
 
 // —— 自定义标记层：力量箭头 + 趋势圈 + 起点徽标 + 反转文字 ——
 let markerState = null;
@@ -737,7 +757,10 @@ function initChart(){
   chart.subscribeClick(param => {
     if (!param.time) return;
     const idx = bars.findIndex(b => b.week_date === param.time);
-    if (idx >= 0){ selectedIdx = idx; drawMarkers(); renderSnapshot(); }
+    if (idx >= 0){
+      selectedIdx = idx; drawMarkers(); renderSnapshot(); renderBarsStatus();
+      loadPeriodBrief(loadedBarsCode, bars[idx].week_date);
+    }
   });
 }
 
@@ -893,6 +916,7 @@ async function loadBars(code){
   const serial = ++barsLoadSerial, requestPeriod = period;
   const table = PERIOD_TABLE[requestPeriod], dateKey = PERIOD_DATEKEY[requestPeriod];
   const now = new Date();
+  loadedBarsCode = code; loadedBarsPeriod = requestPeriod; loadedBarsPreviewNote = '';
   clearBarsDisplay();
   loadPeriodBrief(code);
   statusEl.textContent = '加载 ' + code + ' …';
@@ -936,9 +960,8 @@ async function loadBars(code){
   refreshMaLine();
   chart.timeScale().setVisibleLogicalRange({from:bars.length-104,to:bars.length+2});
   drawMarkers();renderChips();renderSnapshot();
-  const latest=bars[bars.length-1], preview=latest&&latest.is_incomplete;
-  statusEl.textContent=code+' · '+(bars.length-(preview?1:0))+' '+PERIOD_LABEL[requestPeriod]+
-    (preview?' + 未完成月K（截至 '+latest.week_date+'）':' · 更新至 '+(latest?latest.week_date:'—'))+previewNote;
+  loadedBarsPreviewNote = previewNote;
+  renderBarsStatus();
 }
 
 // 周期切换：周线 <-> 月线（月线图不显示力量反转预警，预警固定用周线口径）
@@ -977,9 +1000,10 @@ maPeriodInput.addEventListener('change', () => {
 });
 syncIndUi();
 
-// 双击返回最新周
+// 双击返回最新K线，并同步恢复顶部状态与三周期最新简报
 document.getElementById('chart').addEventListener('dblclick', () => {
-  selectedIdx = -1; drawMarkers(); renderSnapshot();
+  selectedIdx = -1; drawMarkers(); renderSnapshot(); renderBarsStatus();
+  if (loadedBarsCode) loadPeriodBrief(loadedBarsCode);
 });
 
 // ===== 力量反转预警（周线逐周；月反转按本月已完成周K更新）=====

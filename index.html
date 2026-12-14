@@ -78,14 +78,14 @@
   .ind-toggle button.active{background:var(--gold);color:#000;border-color:var(--gold);font-weight:600}
   .ind-toggle input{width:52px;background:#16181f;color:var(--text);border:1px solid #3a3e48;border-radius:8px;padding:7px 8px;font-size:13px;font-family:inherit;outline:none;text-align:center}
   .ind-toggle input:focus{border-color:var(--gold)}
-  .period-brief{display:grid;gap:4px;width:100%;max-width:880px;flex:0 0 100%;margin-left:auto}
-  .brief-row{display:grid;grid-template-columns:22px minmax(0,1fr) minmax(0,1fr);gap:6px;align-items:center;font-size:11px}
-  .brief-period{color:var(--gold);font-size:12px;font-weight:700;text-align:center}
-  .brief-chip{min-width:0;border:1px solid var(--border);border-radius:999px;padding:3px 8px;background:#12141a;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .period-brief{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%;padding:6px 18px;background:var(--panel);border-bottom:1px solid var(--border)}
+  .brief-row{display:flex;gap:5px;align-items:center;min-width:0;font-size:11px}
+  .brief-period{color:var(--gold);font-size:12px;font-weight:700;text-align:center;flex:0 0 16px}
+  .brief-chip{flex:1 1 0;min-width:0;border:1px solid var(--border);border-radius:999px;padding:3px 6px;background:#12141a;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .brief-chip b{font-weight:600}
   .brief-chip.up b{color:var(--red)} .brief-chip.down b{color:var(--green)}
-  .brief-chip .sub{color:var(--muted);margin-left:5px}
-  @media (max-width:760px){.period-brief{max-width:100%;margin-left:0}.brief-chip{font-size:10px;padding:3px 5px;white-space:normal}}
+  .brief-chip .sub{color:var(--muted);margin-left:4px}
+  @media (max-width:1100px){.period-brief{display:flex;overflow-x:auto;gap:8px;padding:6px 12px;scrollbar-width:thin;scrollbar-color:var(--border) transparent}.brief-row{flex:0 0 380px}.brief-chip{font-size:10px;padding:3px 5px;white-space:nowrap}}
 </style>
 </head>
 <body>
@@ -107,10 +107,10 @@
     <select id="symbolSelect"><option>加载中…</option></select>
   </div>
   <span id="status"></span>
-  <div id="periodBrief" class="period-brief" aria-live="polite" aria-label="日周月力量与趋势简报"></div>
 </header>
 <div id="chips"></div>
 <div id="fibLegend" hidden aria-label="黄金分割价位" aria-live="polite"></div>
+<div id="periodBrief" class="period-brief" aria-live="polite" aria-label="日周月力量与趋势简报"></div>
 <div id="chart"></div>
 <div id="snapshot"><span class="hint">点击任意一根K线，查看该周期收盘时的计分截面（不使用之后的K线）。默认显示最新一根。</span></div>
 <div id="alerts">

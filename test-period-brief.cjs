@@ -17,12 +17,16 @@ const sandboxBase = {
   escapeHtml:value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
 };
 
-test('brief stays below original top controls and loads with each symbol', () => {
+test('brief is one compact row immediately above the chart and loads with each symbol', () => {
   assert.ok(html.indexOf('class="ind-toggle"') < html.indexOf('class="selector"'));
-  assert.ok(html.indexOf('class="selector"') < html.indexOf('id="periodBrief"'));
-  assert.ok(html.indexOf('id="periodBrief"') < html.indexOf('</header>'));
+  assert.ok(html.indexOf('class="selector"') < html.indexOf('id="status"'));
+  assert.ok(html.indexOf('</header>') < html.indexOf('id="periodBrief"'));
+  assert.ok(html.indexOf('id="chips"') < html.indexOf('id="fibLegend"'));
+  assert.ok(html.indexOf('id="fibLegend"') < html.indexOf('id="periodBrief"'));
+  assert.ok(html.indexOf('id="periodBrief"') < html.indexOf('id="chart"'));
   assert.doesNotMatch(html, /class="ind-and-brief"/);
-  assert.match(html, /\.period-brief\{[^}]*flex:0 0 100%/);
+  assert.match(html, /\.period-brief\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(html, /@media \(max-width:1100px\)\{\.period-brief\{[^}]*overflow-x:auto/);
   assert.match(html, /clearBarsDisplay\(\);\s*loadPeriodBrief\(code\);/);
 });
 

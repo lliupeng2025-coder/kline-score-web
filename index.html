@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>K线计分 · 文华加权周线</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230d0f14'/%3E%3Cpath d='M18 12v40M18 32l24-20M18 32l24 20' stroke='%23e5c07b' stroke-width='7' fill='none'/%3E%3C/svg%3E">
-<script src="https://yllnlwrpbllgscqaplgm.supabase.co/functions/v1/kline-web/lightweight-charts.js?v=20261208r2&marker=4"></script>
+<script src="https://yllnlwrpbllgscqaplgm.supabase.co/functions/v1/kline-web/lightweight-charts.js?v=20261214r2&marker=4"></script>
 <style>
   :root{
     --bg:#000; --panel:#0d0f14; --border:#23262e; --text:#d7dae0; --muted:#8a8f9a;
@@ -73,11 +73,20 @@
   .period-toggle{display:flex;border:1px solid #3a3e48;border-radius:8px;overflow:hidden}
   .period-toggle button{background:#16181f;color:var(--muted);border:none;padding:8px 16px;font-size:13px;cursor:pointer;font-family:inherit}
   .period-toggle button.active{background:var(--gold);color:#000;font-weight:600}
+  .ind-and-brief{display:flex;flex:1 1 560px;max-width:680px;min-width:300px;flex-direction:column;gap:7px}
   .ind-toggle{display:flex;align-items:center;gap:6px}
   .ind-toggle button{background:#16181f;color:var(--muted);border:1px solid #3a3e48;border-radius:8px;padding:8px 14px;font-size:13px;cursor:pointer;font-family:inherit}
   .ind-toggle button.active{background:var(--gold);color:#000;border-color:var(--gold);font-weight:600}
   .ind-toggle input{width:52px;background:#16181f;color:var(--text);border:1px solid #3a3e48;border-radius:8px;padding:7px 8px;font-size:13px;font-family:inherit;outline:none;text-align:center}
   .ind-toggle input:focus{border-color:var(--gold)}
+  .period-brief{display:grid;gap:4px;width:100%}
+  .brief-row{display:grid;grid-template-columns:22px minmax(0,1fr) minmax(0,1fr);gap:6px;align-items:center;font-size:11px}
+  .brief-period{color:var(--gold);font-size:12px;font-weight:700;text-align:center}
+  .brief-chip{min-width:0;border:1px solid var(--border);border-radius:999px;padding:3px 8px;background:#12141a;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .brief-chip b{font-weight:600}
+  .brief-chip.up b{color:var(--red)} .brief-chip.down b{color:var(--green)}
+  .brief-chip .sub{color:var(--muted);margin-left:5px}
+  @media (max-width:760px){.ind-and-brief{min-width:0;flex-basis:100%}.brief-chip{font-size:10px;padding:3px 5px;white-space:normal}}
 </style>
 </head>
 <body>
@@ -88,10 +97,13 @@
     <button data-period="w" class="active">周线</button>
     <button data-period="m">月线</button>
   </div>
-  <div class="ind-toggle">
-    <button id="maToggle" type="button">MA</button>
-    <input id="maPeriodInput" type="text" value="20" title="均线周期，默认 20">
-    <button id="fibToggle" type="button">黄金分割</button>
+  <div class="ind-and-brief">
+    <div class="ind-toggle">
+      <button id="maToggle" type="button">MA</button>
+      <input id="maPeriodInput" type="text" value="20" title="均线周期，默认 20">
+      <button id="fibToggle" type="button">黄金分割</button>
+    </div>
+    <div id="periodBrief" class="period-brief" aria-live="polite" aria-label="日周月力量与趋势简报"></div>
   </div>
   <div class="selector">
     <label for="symbolSearch">加权连续合约</label>
@@ -341,6 +353,33 @@ async function loadTrendHistory(code, requestPeriod){
   } catch (e) { hist = null; }
   trendHistoryCache[key] = hist;
   return hist;
+}
+const periodBriefEl = document.getElementById('periodBrief');
+let periodBriefSerial = 0;
+// BEGIN PERIOD_BRIEF: only power direction+score and trend phase+break level.
+function periodBriefRow(periodKey, row, failed = false){
+  const trends = row && Array.isArray(row.active_trend_lines) ? row.active_trend_lines : [];
+  const trend = trends[trends.length - 1];
+  const direction = row ? normDirection(row.power_direction) : 'none';
+  return `<div class="brief-row" data-period="${periodKey}"><span class="brief-period">${PERIOD_LABEL[periodKey]}</span>` +
+    `<span class="brief-chip ${dirClass(direction)}">力量方向 <b>${escapeHtml(row ? (DIR_TEXT[direction] || '无') : '—')}</b><span class="sub">总分 ${escapeHtml(row ? (row.total_power_score ?? '—') : '—')}</span></span>` +
+    `<span class="brief-chip ${dirClass(trend && trend.direction)}">趋势阶段 <b>${escapeHtml(failed ? '加载失败' : trend ? trendLabel(trend.phase) : '—')}</b><span class="sub">破坏位 ${escapeHtml(trend ? fmt(trend.break_level, 0) : '—')}</span></span></div>`;
+}
+// END PERIOD_BRIEF
+async function loadPeriodBrief(code){
+  const serial = ++periodBriefSerial;
+  periodBriefEl.innerHTML = ['d','w','m'].map(p => periodBriefRow(p, null)).join('');
+  const results = await Promise.all(['d','w','m'].map(async p => {
+    const dateKey = PERIOD_DATEKEY[p];
+    try {
+      const rows = await dbSelect(PERIOD_TABLE[p],
+        'select=power_direction,total_power_score,active_trend_lines&symbol=eq.' + encodeURIComponent(code) +
+        '&order=' + dateKey + '.desc&limit=1');
+      return {p, row:rows[0] || null, failed:false};
+    } catch (e) { return {p, row:null, failed:true}; }
+  }));
+  if (serial !== periodBriefSerial) return;
+  periodBriefEl.innerHTML = results.map(x => periodBriefRow(x.p, x.row, x.failed)).join('');
 }
 let barsLoadSerial = 0;
 function clearBarsDisplay(){
@@ -858,6 +897,7 @@ async function loadBars(code){
   const table = PERIOD_TABLE[requestPeriod], dateKey = PERIOD_DATEKEY[requestPeriod];
   const now = new Date();
   clearBarsDisplay();
+  loadPeriodBrief(code);
   statusEl.textContent = '加载 ' + code + ' …';
   let loaded, previewNote = '';
   try {

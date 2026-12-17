@@ -20,10 +20,13 @@ function api(extra = {}) {
   return vm.runInNewContext(logic + '\n({volumeSurgeRows,volumeSurgeHtml})', {escapeHtml, ...extra});
 }
 
-test('volume panel sits below daily breaks and starts both period loaders', () => {
+test('volume panel sits below daily breaks and starts all three period loaders', () => {
   assert.ok(html.indexOf('id="dailyBreakPanel"') < html.indexOf('id="volumeSurgePanel"'));
   assert.match(html, /每日成交量 ≥ 3日均线/);
   assert.match(html, /每周成交量 ≥ 3周成交量均线/);
+  assert.match(html, /每月成交量 ≥ 3月成交量均线/);
+  assert.match(html, /loadVolumeSurges\(\)\{ loadVolumeSurge\('d'\); loadVolumeSurge\('w'\); loadVolumeSurge\('m'\); \}/);
+  assert.match(html, /grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(html, /loadAlerts\(\); loadDailyBreaks\(\); loadDailyReversals\(\); loadVolumeSurges\(\);/);
 });
 
@@ -43,9 +46,9 @@ test('row HTML shows period, symbol, ratio and date without raw HTML injection',
   assert.doesNotMatch(output, /<b>豆二<\/b>/);
 });
 
-test('production loader queries only latest day and renders count', async () => {
+test('production loader queries latest daily and completed monthly periods and renders counts', async () => {
   const elements = {};
-  for (const id of ['dailyVolumeCnt','dailyVolumeList','weeklyVolumeCnt','weeklyVolumeList']) {
+  for (const id of ['dailyVolumeCnt','dailyVolumeList','weeklyVolumeCnt','weeklyVolumeList','monthlyVolumeCnt','monthlyVolumeList']) {
     elements[id] = {textContent:'', innerHTML:''};
   }
   const queries = [];
@@ -55,11 +58,13 @@ test('production loader queries only latest day and renders count', async () => 
     document:{getElementById:id => elements[id]},
     dbSelect:async (table, query) => {
       queries.push(table + '?' + query);
-      return [{day_date:'2026-12-07'}];
+      return table === 'monthly_bars' ? [{month_date:'2026-11-30'}] : [{day_date:'2026-12-07'}];
     },
     dbSelectAll:async (table, query) => {
       queries.push(table + '?' + query);
-      return rows.slice(0, 2);
+      return table === 'monthly_bars'
+        ? rows.slice(0, 2).map(row => ({...row, month_date:'2026-11-30'}))
+        : rows.slice(0, 2);
     },
   };
   vm.createContext(sandbox);
@@ -69,4 +74,14 @@ test('production loader queries only latest day and renders count', async () => 
   assert.match(elements.dailyVolumeList.innerHTML, /2\.50 倍/);
   assert.ok(queries[1].includes('day_date=eq.2026-12-07'));
   assert.ok(queries[1].includes('vol_ma3'));
+
+  await sandbox.loadVolumeSurge('m');
+  assert.equal(elements.monthlyVolumeCnt.textContent, '共 2 · 最新月 2026-11-30');
+  assert.match(elements.monthlyVolumeList.innerHTML, /月量/);
+  assert.match(elements.monthlyVolumeList.innerHTML, /2\.50 倍 · 2026-11-30/);
+  assert.ok(queries[2].startsWith('monthly_bars?'));
+  assert.ok(queries[2].includes('order=month_date.desc&limit=1'));
+  assert.ok(queries[3].startsWith('monthly_bars?'));
+  assert.ok(queries[3].includes('month_date=eq.2026-11-30'));
+  assert.ok(queries[3].includes('vol_ma3'));
 });

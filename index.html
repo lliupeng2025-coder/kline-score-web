@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>K线计分 · 文华加权周线</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230d0f14'/%3E%3Cpath d='M18 12v40M18 32l24-20M18 32l24 20' stroke='%23e5c07b' stroke-width='7' fill='none'/%3E%3C/svg%3E">
-<script src="https://yllnlwrpbllgscqaplgm.supabase.co/functions/v1/kline-web/lightweight-charts.js?v=20261214r2&marker=4"></script>
+<script src="https://yllnlwrpbllgscqaplgm.supabase.co/functions/v1/kline-web/lightweight-charts.js?v=20261218r2&marker=4"></script>
 <style>
   :root{
     --bg:#000; --panel:#0d0f14; --border:#23262e; --text:#d7dae0; --muted:#8a8f9a;
@@ -58,7 +58,7 @@
   #dailyBreakList{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px}
   #dailyBreakList .tf{font-weight:700;white-space:nowrap}
   @media (max-width:760px){#dailyBreakList{grid-template-columns:1fr}}
-  .volume-surge-panel{margin-top:24px;border-top:1px solid var(--border);padding-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:24px}
+  .volume-surge-panel{margin-top:24px;border-top:1px solid var(--border);padding-top:12px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
   .volume-surge-panel .sc{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
   @media (max-width:760px){.volume-surge-panel{grid-template-columns:1fr}}
   .alert-row .dt{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
@@ -151,6 +151,10 @@
     <div class="volume-col">
       <h3>每周成交量 ≥ 3周成交量均线<span id="weeklyVolumeCnt" class="hint"></span></h3>
       <div id="weeklyVolumeList"><span class="hint">加载中…</span></div>
+    </div>
+    <div class="volume-col">
+      <h3>每月成交量 ≥ 3月成交量均线<span id="monthlyVolumeCnt" class="hint"></span></h3>
+      <div id="monthlyVolumeList"><span class="hint">加载中…</span></div>
     </div>
   </div>
 </div>
@@ -1229,7 +1233,7 @@ async function loadDailyReversals(){
   }
 }
 
-// BEGIN VOLUME_SURGES: latest completed daily/weekly bars with volume >= 3-period average.
+// BEGIN VOLUME_SURGES: latest completed daily/weekly/monthly bars with volume >= 3-period average.
 function volumeSurgeRows(rows, dateKey, nameOf){
   return rows.filter(b => {
     const vol = Number(b.vol), average = Number(b.vol_ma3);
@@ -1244,26 +1248,29 @@ function volumeSurgeHtml(rows, nameOf, dateKey, periodLabel){
 }
 // END VOLUME_SURGES
 async function loadVolumeSurge(period){
-  const daily = period === 'd';
-  const table = daily ? 'daily_bars' : 'weekly_bars';
-  const dateKey = daily ? 'day_date' : 'week_date';
-  const cnt = document.getElementById(daily ? 'dailyVolumeCnt' : 'weeklyVolumeCnt');
-  const list = document.getElementById(daily ? 'dailyVolumeList' : 'weeklyVolumeList');
+  const config = {
+    d: {table:'daily_bars', dateKey:'day_date', cnt:'dailyVolumeCnt', list:'dailyVolumeList', latest:'最新日', label:'日量'},
+    w: {table:'weekly_bars', dateKey:'week_date', cnt:'weeklyVolumeCnt', list:'weeklyVolumeList', latest:'最新周', label:'周量'},
+    m: {table:'monthly_bars', dateKey:'month_date', cnt:'monthlyVolumeCnt', list:'monthlyVolumeList', latest:'最新月', label:'月量'},
+  }[period];
+  if (!config) return;
+  const cnt = document.getElementById(config.cnt);
+  const list = document.getElementById(config.list);
   try {
-    const latest = await dbSelect(table, `select=${dateKey}&order=${dateKey}.desc&limit=1`);
+    const latest = await dbSelect(config.table, `select=${config.dateKey}&order=${config.dateKey}.desc&limit=1`);
     if (!latest.length) throw new Error('无可用行情日期');
-    const date = latest[0][dateKey];
-    const rows = await dbSelectAll(table, `select=symbol,${dateKey},vol,vol_ma3&${dateKey}=eq.${date}`);
+    const date = latest[0][config.dateKey];
+    const rows = await dbSelectAll(config.table, `select=symbol,${config.dateKey},vol,vol_ma3&${config.dateKey}=eq.${date}`);
     const nameOf = {}; allSymbols.forEach(s => { nameOf[s.code] = s.short_name + ' · ' + s.cn_name; });
-    const surges = volumeSurgeRows(rows, dateKey, nameOf);
-    cnt.textContent = '共 ' + surges.length + ' · ' + (daily ? '最新日 ' : '最新周 ') + date;
-    list.innerHTML = volumeSurgeHtml(surges, nameOf, dateKey, daily ? '日量' : '周量');
+    const surges = volumeSurgeRows(rows, config.dateKey, nameOf);
+    cnt.textContent = '共 ' + surges.length + ' · ' + config.latest + ' ' + date;
+    list.innerHTML = volumeSurgeHtml(surges, nameOf, config.dateKey, config.label);
   } catch (e) {
     cnt.textContent = '加载失败';
     list.innerHTML = '<span class="hint">放量列表加载失败：' + escapeHtml(e.message) + '</span>';
   }
 }
-function loadVolumeSurges(){ loadVolumeSurge('d'); loadVolumeSurge('w'); }
+function loadVolumeSurges(){ loadVolumeSurge('d'); loadVolumeSurge('w'); loadVolumeSurge('m'); }
 
 // 启动保护：图表库加载失败时给出可见错误，避免页面无声卡在"加载中…"
 if (!window.LightweightCharts) {
